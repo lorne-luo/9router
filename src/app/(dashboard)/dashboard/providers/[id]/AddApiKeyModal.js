@@ -106,6 +106,25 @@ export default function AddApiKeyModal({ isOpen, provider, providerName, isCompa
   const [bulkText, setBulkText] = useState("");
   const [bulkResult, setBulkResult] = useState(null); // { success, failed }
 
+  useEffect(() => {
+    if (!isOpen) return;
+    // Keep `name`: the effect above prefills the next free connection name on open.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFormData((prev) => ({ name: prev.name, apiKey: "", defaultModel: "", priority: 1, proxyPoolId: NONE_PROXY_POOL_VALUE, ollamaHostUrl: "" }));
+    setAzureData({ azureEndpoint: "", apiVersion: "2024-10-01-preview", deployment: "", deploymentMode: "fixed", deploymentNames: "", organization: "" });
+    setCloudflareData({ accountId: "" });
+    setBedrockData({ profile: "", region: "", accessKeyId: "", sessionToken: "" });
+    setRegion(defaultRegion);
+    setValidating(false);
+    setValidationResult(null);
+    setSaving(false);
+    setCliDetecting(false);
+    setCliDetectError(null);
+    setMode("single");
+    setBulkText("");
+    setBulkResult(null);
+  }, [isOpen]);
+
   const buildProviderSpecificData = () => {
     if (isOllamaLocal && formData.ollamaHostUrl.trim()) {
       return { baseUrl: formData.ollamaHostUrl.trim() };
