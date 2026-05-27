@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import PropTypes from "prop-types";
 import Modal from "@/shared/components/Modal";
 import Input from "@/shared/components/Input";
@@ -10,6 +10,7 @@ import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS
 import Select from "@/shared/components/Select";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
 import { getAzureDeploymentPool, parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
+import { cn } from "@/shared/utils/cn";
 
 export default function EditConnectionModal({ isOpen, connection, proxyPools, onSave, onClose, onReconnect }) {
   const [formData, setFormData] = useState({
@@ -35,6 +36,12 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   const [validating, setValidating] = useState(false);
   const [validationResult, setValidationResult] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [showFullKey, setShowFullKey] = useState(false);
+  const [fullKey, setFullKey] = useState(null);
+  const [fetchingKey, setFetchingKey] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // Password prompt shown before the first reveal/copy; `action` is what runs after it.
+  const [keyAuth, setKeyAuth] = useState({ open: false, action: "", password: "", error: "" });
 
   useEffect(() => {
     if (connection) {
@@ -75,10 +82,16 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       }
       setTestResult(null);
       setValidationResult(null);
+      setShowFullKey(false);
+      setFullKey(null);
+      setCopied(false);
+      setKeyAuth({ open: false, action: "", password: "", error: "" });
     }
   }, [connection, isOpen]);
 
   const isOAuth = connection?.authType === "oauth";
+  // Mirrors REVEALABLE_AUTH_TYPES in /api/providers/[id]/key.
+  const canRevealKey = connection?.authType === "apikey" || connection?.authType === "api_key";
   const isAzure = connection?.provider === "azure";
   const isCloudflareAi = connection?.provider === "cloudflare-ai";
   const usesAwsCredentialForm = AI_PROVIDERS?.[connection?.provider]?.credentialForm === "aws";
@@ -140,6 +153,60 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       setValidationResult("failed");
     } finally {
       setValidating(false);
+    }
+  };
+
+  const copyKey = useCallback(async (key) => {
+    try {
+      await navigator.clipboard.writeText(key);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // silent
+    }
+  }, []);
+
+  const handleToggleKeyVisibility = useCallback(() => {
+    if (showFullKey) {
+      setShowFullKey(false);
+      return;
+    }
+    if (fullKey) {
+      setShowFullKey(true);
+      return;
+    }
+    setKeyAuth({ open: true, action: "show", password: "", error: "" });
+  }, [showFullKey, fullKey]);
+
+  const handleCopyKey = useCallback(() => {
+    if (fullKey) {
+      copyKey(fullKey);
+      return;
+    }
+    setKeyAuth({ open: true, action: "copy", password: "", error: "" });
+  }, [fullKey, copyKey]);
+
+  const handleKeyAuthConfirm = async () => {
+    if (!keyAuth.password || !connection?.id) return;
+    setFetchingKey(true);
+    try {
+      const res = await fetch(`/api/providers/${connection.id}/key`, {
+        headers: { "x-9r-password": keyAuth.password },
+        cache: "no-store",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.apiKey) {
+        setKeyAuth((s) => ({ ...s, password: "", error: data.error || "Failed to fetch key" }));
+        return;
+      }
+      setFullKey(data.apiKey);
+      setKeyAuth({ open: false, action: "", password: "", error: "" });
+      if (keyAuth.action === "copy") await copyKey(data.apiKey);
+      else setShowFullKey(true);
+    } catch {
+      setKeyAuth((s) => ({ ...s, password: "", error: "Failed to fetch key" }));
+    } finally {
+      setFetchingKey(false);
     }
   };
 
@@ -242,14 +309,71 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
 
         {!isOAuth && (
           <>
+            {connection.maskedApiKey && !formData.apiKey && (
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium text-text-main">Current API Key</label>
+                <div className="flex items-center gap-2">
+                  <div className="flex-1 py-2.5 px-3.5 text-sm text-text-main rounded-[14px] lg-inset font-mono truncate select-all">
+                    {showFullKey ? (fullKey || "····") : (connection.maskedApiKey || "····")}
+                  </div>
+                  {canRevealKey && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleToggleKeyVisibility}
+                        disabled={fetchingKey}
+                        className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded text-text-muted hover:text-primary transition-colors shrink-0"
+                        title={showFullKey ? "Hide" : "Show full key"}
+                      >
+                        <span className={cn("material-symbols-outlined text-[18px]", fetchingKey && "animate-spin")}>
+                          {fetchingKey ? "progress_activity" : showFullKey ? "visibility_off" : "visibility"}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleCopyKey}
+                        disabled={fetchingKey}
+                        className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded text-text-muted hover:text-primary transition-colors shrink-0"
+                        title="Copy"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">
+                          {copied ? "check" : "content_copy"}
+                        </span>
+                      </button>
+                    </>
+                  )}
+                </div>
+                {keyAuth.open && (
+                  <div className="flex items-start gap-2">
+                    <div className="flex-1">
+                      <Input
+                        type="password"
+                        value={keyAuth.password}
+                        onChange={(e) => setKeyAuth((s) => ({ ...s, password: e.target.value, error: "" }))}
+                        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleKeyAuthConfirm(); } }}
+                        placeholder="Dashboard password"
+                        error={keyAuth.error || undefined}
+                        autoFocus
+                      />
+                    </div>
+                    <Button variant="primary" onClick={handleKeyAuthConfirm} loading={fetchingKey} disabled={!keyAuth.password}>
+                      {keyAuth.action === "copy" ? "Copy" : "Show"}
+                    </Button>
+                    <Button variant="ghost" onClick={() => setKeyAuth({ open: false, action: "", password: "", error: "" })} disabled={fetchingKey}>
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex gap-2">
               <Input
-                label="API Key"
+                label={connection.maskedApiKey ? "Replace API Key" : "API Key"}
                 type="password"
                 value={formData.apiKey}
                 onChange={(e) => setFormData({ ...formData, apiKey: e.target.value })}
                 placeholder="Enter new API key"
-                hint="Leave blank to keep the current API key."
+                hint={connection.maskedApiKey ? "Leave blank to keep the current API key." : undefined}
                 className="flex-1"
               />
               <div className="pt-6">
@@ -396,6 +520,7 @@ EditConnectionModal.propTypes = {
     authType: PropTypes.string,
     provider: PropTypes.string,
     providerSpecificData: PropTypes.object,
+    maskedApiKey: PropTypes.string,
   }),
   proxyPools: PropTypes.arrayOf(PropTypes.shape({
     id: PropTypes.string,
