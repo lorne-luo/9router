@@ -10,6 +10,9 @@ import CooldownTimer from "./CooldownTimer";
 export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst, isLast, onMoveUp, onMoveDown, onToggleActive, onUpdateProxy, onEdit, onDelete, oneByOneStatus = null, autoPing = null }) {
   const [showProxyDropdown, setShowProxyDropdown] = useState(false);
   const [updatingProxy, setUpdatingProxy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState(null); // null | "success" | "failed"
+  const [testError, setTestError] = useState(null);
   const proxyDropdownRef = useRef(null);
   const proxyBtnRef = useRef(null);
   const [proxyDropdownStyle, setProxyDropdownStyle] = useState(null);
@@ -115,6 +118,23 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
     }
   };
 
+  const handleTest = async () => {
+    setTesting(true);
+    setTestResult(null);
+    setTestError(null);
+    try {
+      const res = await fetch(`/api/providers/${connection.id}/test`, { method: "POST" });
+      const data = await res.json();
+      setTestResult(data.valid ? "success" : "failed");
+      if (!data.valid) setTestError(data.error || `HTTP ${res.status}`);
+    } catch (error) {
+      setTestResult("failed");
+      setTestError(error.message);
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const rowAuthType = connection.authType || (isOAuth ? "oauth" : "apikey");
   const isOAuthConnection = rowAuthType === "oauth";
   const isCookieConnection = rowAuthType === "cookie";
@@ -182,7 +202,8 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
     return null;
   };
 
-  const actionCount = 2 + ((proxyPools || []).length > 0 ? 1 : 0) + (autoPing ? 1 : 0);
+  // Test + Edit + Delete are always shown.
+  const actionCount = 3 + ((proxyPools || []).length > 0 ? 1 : 0) + (autoPing ? 1 : 0);
 
   return (
     <div className={`group relative flex min-w-0 flex-col gap-3 rounded-lg p-2 transition-colors hover:bg-black/[0.02] dark:hover:bg-white/[0.02] sm:flex-row sm:items-center sm:justify-between ${connection.isActive === false ? "opacity-60" : ""}`}>
@@ -260,7 +281,7 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
         </div>
       </div>
       <div className="flex w-full items-center gap-2 sm:w-auto sm:justify-end">
-        <div className={`grid flex-1 gap-1 sm:flex sm:flex-none ${actionCount === 4 ? "grid-cols-4" : actionCount === 3 ? "grid-cols-3" : "grid-cols-2"}`}>
+        <div className={`grid flex-1 gap-1 sm:flex sm:flex-none ${actionCount === 5 ? "grid-cols-5" : actionCount === 4 ? "grid-cols-4" : "grid-cols-3"}`}>
           {/* Proxy button with inline dropdown */}
           {(proxyPools || []).length > 0 && (
             <div>
@@ -320,6 +341,21 @@ export default function ConnectionRow({ connection, proxyPools, isOAuth, isFirst
               </button>
             </Tooltip>
           )}
+          <button
+            onClick={handleTest}
+            disabled={testing}
+            title={testError || undefined}
+            className={`flex flex-col items-center rounded px-1.5 py-1 transition-colors ${
+              testResult === "success" ? "text-green-500" : testResult === "failed" ? "text-red-500" : "text-text-muted hover:bg-black/5 hover:text-primary dark:hover:bg-white/5"
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">
+              {testing ? "progress_activity" : testResult === "success" ? "check_circle" : testResult === "failed" ? "error" : "play_arrow"}
+            </span>
+            <span className="text-[10px] leading-tight whitespace-nowrap">
+              {testing ? "Testing" : testResult === "success" ? "Passed" : testResult === "failed" ? "Failed" : "Test"}
+            </span>
+          </button>
           <button onClick={onEdit} className="flex flex-col items-center rounded px-1.5 py-1 text-text-muted hover:bg-black/5 hover:text-primary dark:hover:bg-white/5">
             <span className="material-symbols-outlined text-[18px]">edit</span>
             <span className="text-[10px] leading-tight whitespace-nowrap">Edit</span>
