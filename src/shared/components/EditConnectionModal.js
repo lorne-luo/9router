@@ -90,7 +90,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
   }, [connection, isOpen]);
 
   const isOAuth = connection?.authType === "oauth";
-  // Mirrors REVEALABLE_AUTH_TYPES in /api/providers/[id]/key.
+  // Mirrors REVEALABLE_AUTH_TYPES in @/lib/providerConnectionResponse.
   const canRevealKey = connection?.authType === "apikey" || connection?.authType === "api_key";
   const isAzure = connection?.provider === "azure";
   const isCloudflareAi = connection?.provider === "cloudflare-ai";

@@ -19,3 +19,15 @@ export function toProviderConnectionResponse(connection) {
 
   return { ...safe, providerSpecificData };
 }
+
+// Only plain API keys may be revealed or partially shown. Web-session cookies
+// (gemini-web __Secure-1PSID, chatgpt-web, ...), OAuth/access tokens and leases
+// are account takeovers, not keys.
+export const REVEALABLE_AUTH_TYPES = new Set(["apikey", "api_key"]);
+
+export function maskConnectionApiKey(connection) {
+  const key = connection?.apiKey;
+  if (!key) return null;
+  if (!REVEALABLE_AUTH_TYPES.has(connection.authType) || key.length < 16) return "****";
+  return `${key.slice(0, 4)}${"*".repeat(Math.min(key.length - 8, 20))}${key.slice(-4)}`;
+}

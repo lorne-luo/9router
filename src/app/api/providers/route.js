@@ -8,7 +8,7 @@ import {
 } from "@/models";
 import { AI_PROVIDERS, APIKEY_PROVIDERS, FREE_TIER_PROVIDERS, WEB_COOKIE_PROVIDERS, isOpenAICompatibleProvider, isAnthropicCompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import { normalizeProviderId, normalizeProviderSpecificData } from "@/lib/providerNormalization";
-import { toProviderConnectionResponse } from "@/lib/providerConnectionResponse";
+import { maskConnectionApiKey, toProviderConnectionResponse } from "@/lib/providerConnectionResponse";
 
 export const dynamic = "force-dynamic";
 
@@ -66,13 +66,10 @@ export async function GET() {
       const name = isCompatible
         ? (c.name || nodeNameMap[c.provider] || c.providerSpecificData?.nodeName || c.provider)
         : c.name;
-      const maskedApiKey = c.apiKey && c.apiKey.length >= 16
-        ? `${c.apiKey.slice(0, 4)}${"*".repeat(Math.min(c.apiKey.length - 8, 20))}${c.apiKey.slice(-4)}`
-        : c.apiKey ? "****" : null;
       return {
         ...toProviderConnectionResponse(c),
         name,
-        maskedApiKey,
+        maskedApiKey: maskConnectionApiKey(c),
       };
     });
 

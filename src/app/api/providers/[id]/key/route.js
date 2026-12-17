@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { getProviderConnectionById } from "@/models";
 import { verifyDashboardPassword } from "@/lib/auth/dashboardSession";
+import { REVEALABLE_AUTH_TYPES } from "@/lib/providerConnectionResponse";
 
 const PASSWORD_HEADER = "x-9r-password";
-// Only plain API keys may be revealed. Web-session cookies (gemini-web __Secure-1PSID,
-// chatgpt-web, ...), OAuth/access tokens and leases are account takeovers, not keys.
-const REVEALABLE_AUTH_TYPES = new Set(["apikey", "api_key"]);
 
 function respond(body, status = 200) {
   return NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
