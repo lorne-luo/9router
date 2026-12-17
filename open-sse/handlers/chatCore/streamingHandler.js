@@ -7,7 +7,7 @@ import { HTTP_STATUS, STREAM_STALL_TIMEOUT_MS } from "../../config/runtimeConfig
 import { buildAbortedResponsesTerminalBytes } from "../../utils/responsesStreamHelpers.js";
 import { buildStreamErrorBytes } from "../../utils/streamHelpers.js";
 import { buildRequestDetail, extractRequestConfig, saveUsageStats, formatDoneLine } from "./requestDetail.js";
-import { saveRequestDetail } from "@/lib/usageDb.js";
+import { appendRequestLog, saveRequestDetail } from "@/lib/usageDb.js";
 import { SSE_HEADERS_CORS as SSE_HEADERS } from "../../utils/sseConstants.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
 
@@ -129,13 +129,34 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
 export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log }) {
   const streamDetailId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
-  const onStreamComplete = (contentObj, usage, ttftAt) => {
+  const onStreamComplete = (contentObj, usage, ttftAt, terminalError = null) => {
     const latency = {
       ttft: ttftAt ? ttftAt - requestStartTime : Date.now() - requestStartTime,
       total: Date.now() - requestStartTime
     };
     const safeContent = contentObj?.content || "[Empty streaming response]";
     const safeThinking = contentObj?.thinking || null;
+
+    // Stream cut short by a guard (e.g. DSML leak): record a failure, not a success row.
+    if (terminalError) {
+      appendRequestLog({ model, provider, connectionId, comboName: clientRawRequest?.comboName, status: `FAILED ${terminalError.status}` }).catch(() => { });
+      saveRequestDetail(buildRequestDetail({
+        provider, model, connectionId,
+        latency,
+        tokens: usage || { prompt_tokens: 0, completion_tokens: 0 },
+        request: extractRequestConfig(body, stream),
+        providerRequest: finalBody || translatedBody || null,
+        providerResponse: safeContent,
+        response: { error: terminalError.message, status: terminalError.status, content: safeContent, thinking: safeThinking },
+        pxpipe,
+        comboName: clientRawRequest?.comboName,
+        status: "error"
+      }, { id: streamDetailId })).catch(err => {
+        console.error("[RequestDetail] Failed to update streaming content:", err.message);
+      });
+      if (log?.line) log.line(reqTag, "❌", `FAILED ${terminalError.status} ${terminalError.message}`);
+      return;
+    }
 
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,

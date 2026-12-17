@@ -102,6 +102,8 @@ export function createSSEStream(options = {}) {
   let streamDoneSent = false;  // track duplicate [DONE] across transform + flush
   let finalized = false;
   let completionFlushTimer = null;
+  // Set when the stream is cut short by a guard; finalizeStream then reports a failure.
+  let terminalError = null;
 
   // Lane quirk: upstream streams thinking under the OpenRouter aliases
   // (`reasoning` / `reasoning_details[]`) instead of reasoning_content — OpenCode
@@ -125,7 +127,9 @@ export function createSSEStream(options = {}) {
       if (isPassthrough) usage = finalUsage; else state.usage = finalUsage;
     }
 
-    if (hasValidUsage(finalUsage)) {
+    if (terminalError) {
+      // Failure bookkeeping (FAILED log, error detail) is onStreamComplete's job.
+    } else if (hasValidUsage(finalUsage)) {
       logUsage(isPassthrough ? provider : (state?.provider || targetFormat), finalUsage, model, connectionId, apiKey);
     } else {
       appendRequestLog({ model, provider, connectionId, tokens: null, status: "200 OK" }).catch(() => { });
@@ -135,7 +139,7 @@ export function createSSEStream(options = {}) {
       onStreamComplete({
         content: accumulatedContent,
         thinking: accumulatedThinking
-      }, finalUsage, ttftAt);
+      }, finalUsage, ttftAt, terminalError);
     }
   };
   const dsmlLeakDetector = shouldGuardDsml(body, model)
@@ -145,6 +149,7 @@ export function createSSEStream(options = {}) {
   // disconnect wrapper would replace an error with a generic "connection lost"
   // frame that neither the client nor the combo preflight can attribute.
   const stopOnDsmlLeak = (controller) => {
+    terminalError = { status: HTTP_STATUS.BAD_GATEWAY, message: DSML_LEAK_MESSAGE };
     finalizeStream();
     controller.enqueue(buildStreamErrorBytes(HTTP_STATUS.BAD_GATEWAY, DSML_LEAK_MESSAGE, sourceFormat));
     controller.terminate();
