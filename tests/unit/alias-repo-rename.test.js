@@ -82,3 +82,27 @@ describe("renameModelAliasPrefix", () => {
     expect(result).toEqual({ migrated: 0 });
   });
 });
+
+describe("renameComboModelPrefix", () => {
+  it("rewrites combo members pointing at the old prefix and leaves the rest", async () => {
+    const combos = await import("@/lib/db/repos/combosRepo.js");
+    const a = await combos.createCombo({ name: "mix", models: ["xiaomi/mimo-v2.5", "openai/gpt-4", "xiaomixyz/m", "nested-combo"] });
+    const b = await combos.createCombo({ name: "other", models: ["openai/gpt-4"] });
+
+    const result = await combos.renameComboModelPrefix("xiaomi", "xiaomi2");
+
+    expect(result).toEqual({ migrated: 1 });
+    expect((await combos.getComboById(a.id)).models).toEqual(["xiaomi2/mimo-v2.5", "openai/gpt-4", "xiaomixyz/m", "nested-combo"]);
+    expect((await combos.getComboById(b.id)).models).toEqual(["openai/gpt-4"]);
+  });
+
+  it("is exported through the models entry used by the provider-node API", async () => {
+    const models = await import("@/models");
+    expect(typeof models.renameComboModelPrefix).toBe("function");
+  });
+
+  it("returns zero when oldPrefix === newPrefix", async () => {
+    const combos = await import("@/lib/db/repos/combosRepo.js");
+    expect(await combos.renameComboModelPrefix("xiaomi", "xiaomi")).toEqual({ migrated: 0 });
+  });
+});

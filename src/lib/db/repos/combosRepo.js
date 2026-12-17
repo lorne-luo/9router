@@ -71,3 +71,29 @@ export async function deleteCombo(id) {
   const res = db.run(`DELETE FROM combos WHERE id = ?`, [id]);
   return (res?.changes ?? 0) > 0;
 }
+
+// When a provider node's prefix changes, rewrite combo members of the exact form
+// `${oldPrefix}/...` (same rule as renameModelAliasPrefix). Bare names (nested
+// combos) and non-string members are untouched. Returns { migrated } = combos changed.
+export async function renameComboModelPrefix(oldPrefix, newPrefix) {
+  if (!oldPrefix || !newPrefix || oldPrefix === newPrefix) return { migrated: 0 };
+  const db = await getAdapter();
+  let migrated = 0;
+  db.transaction(() => {
+    const now = new Date().toISOString();
+    for (const row of db.all(`SELECT id, models FROM combos`)) {
+      const models = parseJson(row.models, []);
+      if (!Array.isArray(models)) continue;
+      let changed = false;
+      const next = models.map((m) => {
+        if (typeof m !== "string" || !m.startsWith(`${oldPrefix}/`)) return m;
+        changed = true;
+        return `${newPrefix}/${m.slice(oldPrefix.length + 1)}`;
+      });
+      if (!changed) continue;
+      db.run(`UPDATE combos SET models = ?, updatedAt = ? WHERE id = ?`, [stringifyJson(next), now, row.id]);
+      migrated += 1;
+    }
+  });
+  return { migrated };
+}

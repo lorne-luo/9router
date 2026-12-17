@@ -21,6 +21,7 @@ export {
   getComboByName,
   createCombo,
   updateCombo,
+  renameComboModelPrefix,
   deleteCombo,
   getModelAliases,
   setModelAlias,

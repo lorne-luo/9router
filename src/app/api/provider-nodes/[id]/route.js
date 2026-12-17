@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, renameModelAliasPrefix, updateProviderConnection, updateProviderNode } from "@/models";
+import { deleteProviderConnectionsByProvider, deleteProviderNode, getProviderConnections, getProviderNodeById, renameComboModelPrefix, renameModelAliasPrefix, updateProviderConnection, updateProviderNode } from "@/models";
 
 // PUT /api/provider-nodes/[id] - Update provider node
 export async function PUT(request, { params }) {
@@ -76,7 +76,9 @@ export async function PUT(request, { params }) {
 
     let migration = null;
     if (oldPrefix && prefix.trim() !== oldPrefix) {
-      migration = await renameModelAliasPrefix(oldPrefix, prefix.trim());
+      const aliases = await renameModelAliasPrefix(oldPrefix, prefix.trim());
+      const combos = await renameComboModelPrefix(oldPrefix, prefix.trim());
+      migration = { migrated: aliases.migrated, combosMigrated: combos.migrated };
       console.log("[prefix-migrate]", { id, oldPrefix, newPrefix: prefix.trim(), ...migration });
     }
 
